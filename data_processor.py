@@ -195,6 +195,14 @@ def map_optiert(mwst_value):
         return None
 
 
+def map_kostensteigerung_typ(land_index_value):
+    """Map Land Index to Kostensteigerung Typ - if value exists, return 'Index', otherwise None"""
+    if pd.isna(land_index_value) or land_index_value == '':
+        return None
+    # If there's any value, return the string "Index"
+    return 'Index'
+
+
 def map_kategorie(objekttyp_value):
     """Map Objekttyp Bezeichnung to standardized Kategorie categories"""
     if pd.isna(objekttyp_value) or objekttyp_value == '':
@@ -398,6 +406,16 @@ def process_files(mieterspiegel_df, personenliste_df, komponenten_df):
         suffixes=('', '_komponenten')
     )
     
+    # Debug: Print available columns to help identify missing mappings
+    print("\n=== DEBUG: Available columns in merged result ===")
+    print("Columns containing 'Mandant':", [col for col in result.columns if 'Mandant' in col or 'mandant' in col.lower()])
+    print("Columns containing 'Eigentümer' or 'Eigentuemer':", [col for col in result.columns if 'Eigentümer' in col or 'eigentuemer' in col.lower() or 'Eigentümer' in col])
+    print("Total rows in result:", len(result))
+    if 'Mandant Bezeichnung' in result.columns:
+        print("Mandant Bezeichnung - Non-null count:", result['Mandant Bezeichnung'].notna().sum())
+        print("Mandant Bezeichnung - Sample values:", result['Mandant Bezeichnung'].dropna().unique()[:5])
+    print("=== END DEBUG ===\n")
+    
     # Step 3: Apply column mapping
     mapped_result = pd.DataFrame()
     
@@ -419,6 +437,16 @@ def process_files(mieterspiegel_df, personenliste_df, komponenten_df):
             # It's None - leave empty
             mapped_result[target_col] = None
     
+    # Special handling for Eigentümer - forward fill missing values
+    # If some rows have the owner name and others don't, propagate it to all rows
+    if 'Eigentümer' in mapped_result.columns:
+        # Get the first non-null value
+        first_eigentuemer = mapped_result['Eigentümer'].dropna().iloc[0] if len(mapped_result['Eigentümer'].dropna()) > 0 else None
+        if first_eigentuemer is not None:
+            # Fill all null values with the first non-null owner name
+            mapped_result['Eigentümer'] = mapped_result['Eigentümer'].fillna(first_eigentuemer)
+            print(f"INFO: Filled missing Eigentümer values with: {first_eigentuemer}")
+    
     # Special handling for Fälligkeiten - transform from Sollstellung Periode
     if 'Sollstellung Periode' in result.columns:
         mapped_result['Fälligkeiten'] = result['Sollstellung Periode'].apply(map_faelligkeit)
@@ -434,6 +462,10 @@ def process_files(mieterspiegel_df, personenliste_df, komponenten_df):
     # Special handling for Optiert - transform from Komponentesatz Mwst Unterstellungart Zeichen
     if 'Optiert' in mapped_result.columns and 'Komponentesatz Mwst Unterstellungart Zeichen' in result.columns:
         mapped_result['Optiert'] = result['Komponentesatz Mwst Unterstellungart Zeichen'].apply(map_optiert)
+    
+    # Special handling for Kostensteigerung Typ - if Land Index has value, set to "Index"
+    if 'Kostensteigerung Typ' in mapped_result.columns and 'Land Index' in result.columns:
+        mapped_result['Kostensteigerung Typ'] = result['Land Index'].apply(map_kostensteigerung_typ)
     
     # Step 4: Generate suggested filename
     street_name = None
